@@ -1,6 +1,6 @@
 import tkinter as tk
-from tkinter import filedialog, messagebox
-import ttkbootstrap as ttk
+from tkinter import ttk, filedialog, messagebox
+import ttkbootstrap as tb
 from ttkbootstrap.constants import *
 from ttkbootstrap import Style
 from pathlib import Path
@@ -497,10 +497,10 @@ class PaperCheckApp:
 
 def main():
     # 创建主窗口
-    root = ttk.Window(themename="flatly")
+    root = tb.Window(themename="flatly")
     
     # 设置字体
-    style = ttk.Style()
+    style = Style()
     style.configure("TLabel", font=("Microsoft YaHei", 10))
     style.configure("TButton", font=("Microsoft YaHei", 10))
     style.configure("Treeview", font=("Microsoft YaHei", 9))
