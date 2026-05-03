@@ -1,0 +1,14 @@
+{
+  "default_backend": "local",
+  "backends": {
+    "ollama": {
+      "enabled": true,
+      "base_url": "http://localhost:11434",
+      "model": "",
+      "timeout": 60
+    },
+    "local": {
+      "enabled": true
+    }
+  }
+}

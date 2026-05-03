@@ -17,7 +17,7 @@ from utils.ai_analyzer import AIAnalyzer
 class PaperCheckApp:
     def __init__(self, root):
         self.root = root
-        self.root.title("论文材料合规检查助手 v2.0")
+        self.root.title("论文材料合规检查助手 v2.1")
         self.root.geometry("1600x950")
         self.root.minsize(1400, 800)
         
@@ -30,6 +30,8 @@ class PaperCheckApp:
         self.analysis_results: List[Dict[str, Any]] = []
         self.issues: List[Dict[str, Any]] = []
         self.ai_analysis_cache: Dict[int, Dict[str, Any]] = {}
+        
+        self.ai_config_window = None
         
         self.setup_ui()
         
@@ -114,7 +116,16 @@ class PaperCheckApp:
             bootstyle=(INFO, OUTLINE),
             width=12
         )
-        self.export_btn.pack(side=LEFT)
+        self.export_btn.pack(side=LEFT, padx=(0, 8))
+        
+        self.ai_config_btn = tb.Button(
+            btn_frame,
+            text="⚙️ AI配置",
+            command=self.show_ai_config,
+            bootstyle=(SECONDARY, OUTLINE),
+            width=12
+        )
+        self.ai_config_btn.pack(side=LEFT)
         
         return toolbar
         
@@ -334,7 +345,7 @@ class PaperCheckApp:
         )
         self.issue_desc_text.pack(fill=X)
         
-        suggestion_frame = ttk.LabelFrame(frame, text=" 修改建议 ", padding=10)
+        suggestion_frame = ttk.LabelFrame(frame, text=" 本地规则建议 ", padding=10)
         suggestion_frame.pack(fill=BOTH, expand=YES)
         
         self.suggestion_text = tk.Text(
@@ -358,21 +369,54 @@ class PaperCheckApp:
     def _create_ai_analysis_tab(self) -> ttk.Frame:
         frame = ttk.Frame(self.detail_notebook, padding=5)
         
+        ai_status_frame = ttk.LabelFrame(frame, text=" AI后端状态 ", padding=10)
+        ai_status_frame.pack(fill=X, pady=(0, 10))
+        
+        status_inner = ttk.Frame(ai_status_frame)
+        status_inner.pack(fill=X)
+        
+        ttk.Label(status_inner, text="当前后端:", font=("Microsoft YaHei", 10, "bold")).pack(side=LEFT)
+        
+        self.ai_backend_label = ttk.Label(
+            status_inner,
+            text="检测中...",
+            font=("Microsoft YaHei", 10)
+        )
+        self.ai_backend_label.pack(side=LEFT, padx=(10, 0))
+        
+        self.ai_status_indicator = ttk.Label(
+            status_inner,
+            text="",
+            font=("Microsoft YaHei", 12)
+        )
+        self.ai_status_indicator.pack(side=LEFT, padx=(10, 0))
+        
+        self.ai_test_btn = tb.Button(
+            status_inner,
+            text="🔄 测试连接",
+            command=self.test_ai_connection,
+            bootstyle=(INFO, OUTLINE),
+            width=10
+        )
+        self.ai_test_btn.pack(side=RIGHT, padx=(10, 0))
+        
+        self.update_ai_status_display()
+        
         ai_toolbar = ttk.Frame(frame)
         ai_toolbar.pack(fill=X, pady=(0, 10))
         
         ttk.Label(
             ai_toolbar,
-            text="AI智能分析",
+            text="AI智能分析结果",
             font=("Microsoft YaHei", 10, "bold")
         ).pack(side=LEFT)
         
         self.ai_analyze_btn = tb.Button(
             ai_toolbar,
-            text="🔄 重新分析",
+            text="🤖 获取AI分析",
             command=self.analyze_with_ai,
             bootstyle=(PRIMARY, OUTLINE),
-            width=10
+            width=12
         )
         self.ai_analyze_btn.pack(side=RIGHT)
         
@@ -384,37 +428,47 @@ class PaperCheckApp:
         )
         self.ai_status_label.pack(side=RIGHT, padx=(0, 10))
         
-        explanation_frame = ttk.LabelFrame(frame, text=" 问题深度解释 ", padding=10)
+        explanation_frame = ttk.LabelFrame(frame, text=" 📝 问题深度解释 ", padding=10)
         explanation_frame.pack(fill=X, pady=(0, 10))
         
         self.ai_explanation_text = tk.Text(
             explanation_frame,
             wrap=WORD,
             font=("Microsoft YaHei", 10),
-            height=5,
+            height=6,
             padx=5,
             pady=5,
             relief=FLAT,
             bg="#f0f8ff"
         )
-        self.ai_explanation_text.pack(fill=X)
         
-        risk_frame = ttk.LabelFrame(frame, text=" 风险说明 ", padding=10)
+        explanation_scroll = ttk.Scrollbar(explanation_frame, orient=VERTICAL, command=self.ai_explanation_text.yview)
+        self.ai_explanation_text.configure(yscrollcommand=explanation_scroll.set)
+        
+        self.ai_explanation_text.pack(side=LEFT, fill=BOTH, expand=YES)
+        explanation_scroll.pack(side=RIGHT, fill=Y)
+        
+        risk_frame = ttk.LabelFrame(frame, text=" ⚠️ 风险说明 ", padding=10)
         risk_frame.pack(fill=X, pady=(0, 10))
         
         self.ai_risk_text = tk.Text(
             risk_frame,
             wrap=WORD,
             font=("Microsoft YaHei", 10),
-            height=4,
+            height=5,
             padx=5,
             pady=5,
             relief=FLAT,
             bg="#fff5e6"
         )
-        self.ai_risk_text.pack(fill=X)
         
-        ai_suggestion_frame = ttk.LabelFrame(frame, text=" AI优化建议 ", padding=10)
+        risk_scroll = ttk.Scrollbar(risk_frame, orient=VERTICAL, command=self.ai_risk_text.yview)
+        self.ai_risk_text.configure(yscrollcommand=risk_scroll.set)
+        
+        self.ai_risk_text.pack(side=LEFT, fill=BOTH, expand=YES)
+        risk_scroll.pack(side=RIGHT, fill=Y)
+        
+        ai_suggestion_frame = ttk.LabelFrame(frame, text=" ✅ AI优化建议 ", padding=10)
         ai_suggestion_frame.pack(fill=BOTH, expand=YES)
         
         self.ai_suggestion_text = tk.Text(
@@ -462,6 +516,248 @@ class PaperCheckApp:
         
         return frame
         
+    def update_ai_status_display(self):
+        """更新AI状态显示"""
+        try:
+            backend_info = self.ai_analyzer.get_backend_info()
+            
+            current_backend = backend_info.get("backend", "local")
+            available = backend_info.get("available", False)
+            
+            if current_backend == "ollama" and available:
+                model = backend_info.get("model", "unknown")
+                self.ai_backend_label.config(text=f"Ollama ({model})", foreground="#27ae60")
+                self.ai_status_indicator.config(text="🟢")
+            elif current_backend == "local":
+                self.ai_backend_label.config(text="本地规则库", foreground="#3498db")
+                self.ai_status_indicator.config(text="🔵")
+            else:
+                self.ai_backend_label.config(text="本地规则库 (AI不可用)", foreground="#f39c12")
+                self.ai_status_indicator.config(text="🟡")
+        except Exception:
+            self.ai_backend_label.config(text="本地规则库", foreground="#3498db")
+            self.ai_status_indicator.config(text="🔵")
+            
+    def test_ai_connection(self):
+        """测试AI连接"""
+        self.ai_test_btn.config(state=DISABLED)
+        self.ai_status_label.config(text="正在测试连接...", foreground="#3498db")
+        
+        def do_test():
+            try:
+                result = self.ai_analyzer.test_backend("ollama")
+                
+                if result.get("success"):
+                    model = result.get("model", "unknown")
+                    self.root.after(0, lambda: self._update_ai_test_success(f"Ollama连接成功: {model}"))
+                else:
+                    error = result.get("message", "未知错误")
+                    self.root.after(0, lambda: self._update_ai_test_error(f"Ollama不可用: {error}\n将使用本地规则库"))
+                    
+            except Exception as e:
+                self.root.after(0, lambda: self._update_ai_test_error(f"测试失败: {str(e)}"))
+            finally:
+                self.root.after(0, lambda: self.ai_test_btn.config(state=NORMAL))
+                
+        thread = threading.Thread(target=do_test)
+        thread.daemon = True
+        thread.start()
+        
+    def _update_ai_test_success(self, message: str):
+        """更新AI测试成功状态"""
+        self.ai_status_label.config(text=message, foreground="#27ae60")
+        self.update_ai_status_display()
+        
+    def _update_ai_test_error(self, message: str):
+        """更新AI测试失败状态"""
+        self.ai_status_label.config(text=message, foreground="#e74c3c")
+        self.update_ai_status_display()
+        
+    def show_ai_config(self):
+        """显示AI配置窗口"""
+        if self.ai_config_window and self.ai_config_window.winfo_exists():
+            self.ai_config_window.lift()
+            return
+            
+        self.ai_config_window = tk.Toplevel(self.root)
+        self.ai_config_window.title("AI分析配置")
+        self.ai_config_window.geometry("500x400")
+        self.ai_config_window.resizable(False, False)
+        self.ai_config_window.transient(self.root)
+        self.ai_config_window.grab_set()
+        
+        main_frame = ttk.Frame(self.ai_config_window, padding=20)
+        main_frame.pack(fill=BOTH, expand=YES)
+        
+        ttk.Label(
+            main_frame,
+            text="AI分析后端配置",
+            font=("Microsoft YaHei", 14, "bold")
+        ).pack(anchor=W, pady=(0, 15))
+        
+        backend_frame = ttk.LabelFrame(main_frame, text=" 选择AI后端 ", padding=10)
+        backend_frame.pack(fill=X, pady=(0, 15))
+        
+        self.ai_backend_var = tk.StringVar(value=self.ai_analyzer.current_backend)
+        
+        ttk.Radiobutton(
+            backend_frame,
+            text="🔵 本地规则库（免费，无需网络，始终可用）",
+            variable=self.ai_backend_var,
+            value="local"
+        ).pack(anchor=W, pady=5)
+        
+        ollama_frame = ttk.Frame(backend_frame)
+        ollama_frame.pack(fill=X, pady=(5, 0))
+        
+        ttk.Radiobutton(
+            ollama_frame,
+            text="🟢 Ollama本地模型（免费，需要本地安装）",
+            variable=self.ai_backend_var,
+            value="ollama"
+        ).pack(anchor=W, pady=5)
+        
+        ollama_config_frame = ttk.Frame(ollama_frame, padding=(20, 0, 0, 0))
+        ollama_config_frame.pack(fill=X, pady=(5, 0))
+        
+        ttk.Label(ollama_config_frame, text="Ollama地址:").pack(side=LEFT)
+        
+        self.ollama_url_var = tk.StringVar(
+            value=self.ai_analyzer.config["backends"]["ollama"]["base_url"]
+        )
+        ttk.Entry(
+            ollama_config_frame,
+            textvariable=self.ollama_url_var,
+            width=30
+        ).pack(side=LEFT, padx=(5, 10))
+        
+        self.ollama_test_btn = tb.Button(
+            ollama_config_frame,
+            text="测试连接",
+            command=self._test_ollama_in_config,
+            bootstyle=(INFO, OUTLINE),
+            width=8
+        )
+        self.ollama_test_btn.pack(side=LEFT)
+        
+        info_frame = ttk.LabelFrame(main_frame, text=" 使用说明 ", padding=10)
+        info_frame.pack(fill=BOTH, expand=YES, pady=(0, 15))
+        
+        info_text = """
+📖 使用说明：
+
+【本地规则库】
+- 始终可用，无需网络
+- 内置详细的问题分析模板
+- 包含问题解释、风险说明、修改建议
+- 完全免费，推荐使用
+
+【Ollama本地模型】
+- 需要先安装Ollama：https://ollama.com/download
+- 安装后下载模型，例如：
+  • ollama pull qwen2:7b  （中文模型，推荐）
+  • ollama pull llama3     （英文模型）
+- 完全免费，可离线使用
+- 提供更智能的个性化分析
+
+【配置步骤】
+1. 选择AI后端类型
+2. 如使用Ollama，配置地址并测试连接
+3. 点击"保存配置"按钮
+"""
+        
+        info_label = ttk.Label(
+            info_frame,
+            text=info_text,
+            font=("Microsoft YaHei", 9),
+            justify=LEFT
+        )
+        info_label.pack(anchor=W)
+        
+        btn_frame = ttk.Frame(main_frame)
+        btn_frame.pack(fill=X)
+        
+        tb.Button(
+            btn_frame,
+            text="💾 保存配置",
+            command=self._save_ai_config,
+            bootstyle=SUCCESS,
+            width=12
+        ).pack(side=RIGHT, padx=(5, 0))
+        
+        tb.Button(
+            btn_frame,
+            text="❌ 取消",
+            command=self.ai_config_window.destroy,
+            bootstyle=(SECONDARY, OUTLINE),
+            width=12
+        ).pack(side=RIGHT)
+        
+    def _test_ollama_in_config(self):
+        """在配置窗口中测试Ollama连接"""
+        base_url = self.ollama_url_var.get().strip()
+        
+        self.ollama_test_btn.config(state=DISABLED)
+        
+        def do_test():
+            try:
+                import requests
+                
+                response = requests.get(f"{base_url}/api/tags", timeout=10)
+                
+                if response.status_code == 200:
+                    data = response.json()
+                    models = data.get("models", [])
+                    
+                    if models:
+                        model_names = [m["name"] for m in models]
+                        self.root.after(0, lambda: messagebox.showinfo(
+                            "连接成功", 
+                            f"Ollama连接成功！\n\n可用模型：\n{', '.join(model_names)}"
+                        ))
+                    else:
+                        self.root.after(0, lambda: messagebox.showwarning(
+                            "连接警告", 
+                            "Ollama已连接，但没有可用模型。\n请先下载模型，例如：\nollama pull qwen2:7b"
+                        ))
+                else:
+                    self.root.after(0, lambda: messagebox.showerror(
+                        "连接失败", 
+                        f"Ollama返回错误状态码: {response.status_code}"
+                    ))
+                    
+            except Exception as e:
+                self.root.after(0, lambda: messagebox.showerror(
+                    "连接失败", 
+                    f"无法连接到Ollama：{str(e)}\n\n请确保：\n1. Ollama已安装并运行\n2. 地址配置正确"
+                ))
+            finally:
+                self.root.after(0, lambda: self.ollama_test_btn.config(state=NORMAL))
+                
+        thread = threading.Thread(target=do_test)
+        thread.daemon = True
+        thread.start()
+        
+    def _save_ai_config(self):
+        """保存AI配置"""
+        try:
+            backend = self.ai_backend_var.get()
+            ollama_url = self.ollama_url_var.get().strip()
+            
+            self.ai_analyzer.set_default_backend(backend)
+            
+            if ollama_url:
+                self.ai_analyzer.config["backends"]["ollama"]["base_url"] = ollama_url
+                self.ai_analyzer._save_config()
+                
+            self.update_ai_status_display()
+            
+            messagebox.showinfo("保存成功", "AI配置已保存！")
+            self.ai_config_window.destroy()
+            
+        except Exception as e:
+            messagebox.showerror("保存失败", f"保存配置时出错：{str(e)}")
+            
     def upload_files(self):
         filetypes = [
             ("所有支持的格式", "*.docx *.doc *.pdf *.txt"),
@@ -561,76 +857,120 @@ class PaperCheckApp:
                 )
                 
     def _display_document_content(self, result: Dict[str, Any]):
+        """显示文档内容 - 优化版本，保留段落、换行、编号"""
         self.content_text.delete(1.0, END)
         
-        if "content" in result:
-            content = result["content"]
+        if "content" not in result:
+            self.content_text.insert(END, "暂无文档内容显示。请确保文件已正确解析。")
+            return
             
-            self.content_text.tag_configure("title", font=("Microsoft YaHei", 16, "bold"), foreground="#2c3e50", spacing3=10)
-            self.content_text.tag_configure("section", font=("Microsoft YaHei", 12, "bold"), foreground="#3498db", spacing1=15, spacing3=5)
-            self.content_text.tag_configure("subsection", font=("Microsoft YaHei", 11, "bold"), foreground="#2980b9", spacing1=8)
-            self.content_text.tag_configure("normal", font=("Microsoft YaHei", 11), foreground="#333333", spacing1=3)
-            self.content_text.tag_configure("reference", font=("Microsoft YaHei", 10), foreground="#7f8c8d", lmargin1=20)
+        content = result["content"]
+        
+        self.content_text.tag_configure("title", font=("Microsoft YaHei", 18, "bold"), foreground="#2c3e50", spacing3=20, justify=CENTER)
+        self.content_text.tag_configure("section", font=("Microsoft YaHei", 13, "bold"), foreground="#3498db", spacing1=20, spacing3=8)
+        self.content_text.tag_configure("subsection", font=("Microsoft YaHei", 11, "bold"), foreground="#2980b9", spacing1=10, spacing3=3)
+        self.content_text.tag_configure("normal", font=("Microsoft YaHei", 11), foreground="#333333", spacing1=3, lmargin1=0, lmargin2=0)
+        self.content_text.tag_configure("numbered", font=("Microsoft YaHei", 11), foreground="#333333", spacing1=2, lmargin1=30, lmargin2=30)
+        self.content_text.tag_configure("bullet", font=("Microsoft YaHei", 11), foreground="#333333", spacing1=2, lmargin1=20, lmargin2=20)
+        self.content_text.tag_configure("reference", font=("Consolas", "Microsoft YaHei", 10), foreground="#7f8c8d", spacing1=3, lmargin1=30, lmargin2=60, tabs=(30,))
+        self.content_text.tag_configure("separator", foreground="#bdc3c7")
+        
+        if content.get("title"):
+            self.content_text.insert(END, f"{content['title']}\n", "title")
+            self.content_text.insert(END, "=" * 70 + "\n\n", "separator")
             
-            if content.get("title"):
-                self.content_text.insert(END, f"{content['title']}\n", "title")
-                self.content_text.insert(END, "=" * 60 + "\n\n", "normal")
-                
-            if content.get("abstract"):
-                self.content_text.insert(END, "【摘要】\n", "section")
-                self.content_text.insert(END, f"{content['abstract']}\n\n", "normal")
-                
-            if content.get("keywords"):
-                self.content_text.insert(END, "【关键词】\n", "section")
-                self.content_text.insert(END, f"{', '.join(content['keywords'])}\n\n", "normal")
-                
-            if content.get("research_goal"):
-                self.content_text.insert(END, "【研究目标】\n", "section")
-                self.content_text.insert(END, f"{content['research_goal']}\n\n", "normal")
-                
-            if content.get("research_content"):
-                self.content_text.insert(END, "【研究内容】\n", "section")
-                self.content_text.insert(END, f"{content['research_content']}\n\n", "normal")
-                
-            if content.get("research_method"):
-                self.content_text.insert(END, "【研究方法】\n", "section")
-                self.content_text.insert(END, f"{content['research_method']}\n\n", "normal")
-                
-            if content.get("schedule"):
-                self.content_text.insert(END, "【进度安排】\n", "section")
-                self.content_text.insert(END, f"{content['schedule']}\n\n", "normal")
-                
-            if content.get("references"):
-                self.content_text.insert(END, "【参考文献】\n", "section")
-                for i, ref in enumerate(content['references'], 1):
-                    self.content_text.insert(END, f"[{i}] {ref}\n", "reference")
+        if content.get("abstract"):
+            self.content_text.insert(END, "【摘要】\n", "section")
+            self._insert_formatted_text(content['abstract'], "normal")
+            self.content_text.insert(END, "\n")
             
+        if content.get("keywords"):
+            self.content_text.insert(END, "【关键词】\n", "section")
+            self.content_text.insert(END, f"{', '.join(content['keywords'])}\n\n", "normal")
+            
+        if content.get("research_goal"):
+            self.content_text.insert(END, "【研究目标】\n", "section")
+            self._insert_formatted_text(content['research_goal'], "normal")
+            self.content_text.insert(END, "\n")
+            
+        if content.get("research_content"):
+            self.content_text.insert(END, "【研究内容】\n", "section")
+            self._insert_formatted_text(content['research_content'], "normal")
+            self.content_text.insert(END, "\n")
+            
+        if content.get("research_method"):
+            self.content_text.insert(END, "【研究方法】\n", "section")
+            self._insert_formatted_text(content['research_method'], "normal")
+            self.content_text.insert(END, "\n")
+            
+        if content.get("schedule"):
+            self.content_text.insert(END, "【进度安排】\n", "section")
+            self._insert_formatted_text(content['schedule'], "normal")
+            self.content_text.insert(END, "\n")
+            
+        if content.get("references"):
+            self.content_text.insert(END, "【参考文献】\n", "section")
+            for i, ref in enumerate(content['references'], 1):
+                ref_clean = self._clean_reference_text(ref)
+                self.content_text.insert(END, f"[{i}]\t{ref_clean}\n", "reference")
+                
+        has_structured_content = any([
+            content.get("title"),
+            content.get("abstract"),
+            content.get("keywords"),
+            content.get("research_goal"),
+            content.get("research_content"),
+            content.get("research_method"),
+            content.get("schedule"),
+            content.get("references")
+        ])
+        
+        if not has_structured_content:
             raw_lines = content.get("raw_lines", [])
             full_text = content.get("full_text", "")
             
-            has_structured_content = any([
-                content.get("title"),
-                content.get("abstract"),
-                content.get("keywords"),
-                content.get("research_goal"),
-                content.get("research_content"),
-                content.get("research_method"),
-                content.get("schedule"),
-                content.get("references")
-            ])
-            
-            if not has_structured_content:
-                if full_text:
-                    self.content_text.insert(END, "【文档原文】\n", "section")
-                    self.content_text.insert(END, full_text, "normal")
-                elif raw_lines:
-                    self.content_text.insert(END, "【文档原文】\n", "section")
-                    for line in raw_lines:
-                        self.content_text.insert(END, f"{line}\n", "normal")
-                        
+            if full_text:
+                self.content_text.insert(END, "【文档原文】\n", "section")
+                self._insert_formatted_text(full_text, "normal")
+            elif raw_lines:
+                self.content_text.insert(END, "【文档原文】\n", "section")
+                for line in raw_lines:
+                    self._insert_formatted_text(line + "\n", "normal")
+                    
         if self.content_text.get(1.0, END).strip() == "":
             self.content_text.insert(END, "暂无文档内容显示。请确保文件已正确解析。", "normal")
-                    
+            
+    def _clean_reference_text(self, ref: str) -> str:
+        """清理参考文献文本，移除多余的编号"""
+        import re
+        ref_clean = re.sub(r'^\[\d+\]\s*', '', ref)
+        ref_clean = re.sub(r'^\d+\.\s*', '', ref_clean)
+        return ref_clean.strip()
+        
+    def _insert_formatted_text(self, text: str, default_tag: str):
+        """插入格式化文本，保留段落、换行、编号"""
+        import re
+        
+        lines = text.split('\n')
+        
+        for line in lines:
+            if not line.strip():
+                self.content_text.insert(END, "\n")
+                continue
+                
+            if re.match(r'^\d+\.\d+', line):
+                self.content_text.insert(END, f"{line}\n", "subsection")
+            elif re.match(r'^[一二三四五六七八九十]+[、.．]', line):
+                self.content_text.insert(END, f"{line}\n", "subsection")
+            elif re.match(r'^\d+\.', line):
+                self.content_text.insert(END, f"{line}\n", "numbered")
+            elif re.match(r'^[-•●○▸▹►▻]', line):
+                self.content_text.insert(END, f"{line}\n", "bullet")
+            elif re.match(r'^第[一二三四五六七八九十\d]+[章节阶段]', line):
+                self.content_text.insert(END, f"{line}\n", "subsection")
+            else:
+                self.content_text.insert(END, f"{line}\n", default_tag)
+                
     def start_check_async(self):
         if not self.uploaded_files:
             messagebox.showwarning("提示", "请先上传文件")
@@ -804,8 +1144,46 @@ class PaperCheckApp:
             
         self.issue_type_display.config(text=issue_type)
         self.issue_desc_text.insert(END, description)
-        self.suggestion_text.insert(END, suggestion)
         
+        self._insert_formatted_suggestion(self.suggestion_text, suggestion)
+        
+    def _insert_formatted_suggestion(self, text_widget: tk.Text, text: str):
+        """插入格式化的建议文本，优化排版"""
+        import re
+        
+        text_widget.tag_configure("header", font=("Microsoft YaHei", 10, "bold"), foreground="#2c3e50", spacing1=8, spacing3=3)
+        text_widget.tag_configure("bullet", font=("Microsoft YaHei", 10), foreground="#333333", spacing1=2, lmargin1=15, lmargin2=15)
+        text_widget.tag_configure("numbered", font=("Microsoft YaHei", 10), foreground="#333333", spacing1=2, lmargin1=20, lmargin2=20)
+        text_widget.tag_configure("normal", font=("Microsoft YaHei", 10), foreground="#333333", spacing1=3)
+        text_widget.tag_configure("check", font=("Microsoft YaHei", 10), foreground="#27ae60", spacing1=2, lmargin1=15, lmargin2=15)
+        text_widget.tag_configure("warning", font=("Microsoft YaHei", 10), foreground="#f39c12", spacing1=2, lmargin1=15, lmargin2=15)
+        
+        lines = text.split('\n')
+        
+        for line in lines:
+            if not line.strip():
+                text_widget.insert(END, "\n")
+                continue
+                
+            if re.match(r'^【.*】', line):
+                text_widget.insert(END, f"{line}\n", "header")
+            elif re.match(r'^✅', line):
+                text_widget.insert(END, f"{line}\n", "check")
+            elif re.match(r'^⚠️', line):
+                text_widget.insert(END, f"{line}\n", "warning")
+            elif re.match(r'^[-•●○▸▹►▻]', line):
+                text_widget.insert(END, f"{line}\n", "bullet")
+            elif re.match(r'^\d+\.', line):
+                text_widget.insert(END, f"{line}\n", "numbered")
+            elif re.match(r'^[📝📋📚📅🔑]', line):
+                text_widget.insert(END, f"{line}\n", "header")
+            elif re.match(r'^\|.*\|$', line):
+                text_widget.insert(END, f"{line}\n", "normal")
+            elif re.match(r'^[□☑]', line):
+                text_widget.insert(END, f"{line}\n", "check")
+            else:
+                text_widget.insert(END, f"{line}\n", "normal")
+                
     def _load_or_request_ai_analysis(self, index: int, issue: Dict[str, Any]):
         self.ai_explanation_text.delete(1.0, END)
         self.ai_risk_text.delete(1.0, END)
@@ -816,8 +1194,8 @@ class PaperCheckApp:
             self._display_ai_analysis(ai_result)
             self.ai_status_label.config(text="使用缓存结果", foreground="#27ae60")
         else:
-            self.ai_status_label.config(text="点击\"重新分析\"获取AI建议", foreground="#7f8c8d")
-            self.ai_explanation_text.insert(END, "选择问题后，点击右侧\"重新分析\"按钮获取AI智能分析结果。")
+            self.ai_status_label.config(text="点击\"获取AI分析\"按钮", foreground="#7f8c8d")
+            self.ai_explanation_text.insert(END, "选择问题后，点击\"🤖 获取AI分析\"按钮获取详细分析结果。\n\n💡 提示：\n• 本地规则库始终可用\n• 如已安装Ollama，可获取更智能的个性化分析")
             
     def analyze_with_ai(self):
         selection = self.issues_tree.selection()
@@ -834,7 +1212,7 @@ class PaperCheckApp:
         issue = self.issues[index]
         
         self.ai_analyze_btn.config(state=DISABLED)
-        self.ai_status_label.config(text="正在请求AI分析...", foreground="#3498db")
+        self.ai_status_label.config(text="正在获取AI分析...", foreground="#3498db")
         
         thread = threading.Thread(target=self._do_ai_analysis, args=(index, issue))
         thread.daemon = True
@@ -853,7 +1231,7 @@ class PaperCheckApp:
             self.ai_analysis_cache[index] = result
             
             self.root.after(0, lambda r=result: self._display_ai_analysis(r))
-            self.root.after(0, lambda: self._update_ai_status_success())
+            self.root.after(0, lambda: self._update_ai_status_success(result))
             
         except Exception as e:
             self.root.after(0, lambda err=str(e): self._update_ai_status_error(err))
@@ -868,21 +1246,21 @@ class PaperCheckApp:
         explanation = result.get("explanation", "暂无AI分析结果")
         risk = result.get("risk", "暂无风险说明")
         suggestion = result.get("suggestion", "暂无AI建议")
-        source = result.get("source", "本地规则")
         
-        self.ai_explanation_text.insert(END, explanation)
-        self.ai_risk_text.insert(END, risk)
-        self.ai_suggestion_text.insert(END, suggestion)
+        self._insert_formatted_suggestion(self.ai_explanation_text, explanation)
+        self._insert_formatted_suggestion(self.ai_risk_text, risk)
+        self._insert_formatted_suggestion(self.ai_suggestion_text, suggestion)
         
-    def _update_ai_status_success(self):
-        if self.ai_analyzer.is_available():
-            self.ai_status_label.config(text="AI分析完成", foreground="#27ae60")
+    def _update_ai_status_success(self, result: Dict[str, Any]):
+        source = result.get("source", "local_rules")
+        if source.startswith("ollama"):
+            self.ai_status_label.config(text=f"AI分析完成 ({source})", foreground="#27ae60")
         else:
-            self.ai_status_label.config(text="使用本地规则（AI不可用）", foreground="#f39c12")
-            
+            self.ai_status_label.config(text="使用本地规则库", foreground="#3498db")
+        self.update_ai_status_display()
+        
     def _update_ai_status_error(self, error_msg: str):
-        self.ai_status_label.config(text="AI分析失败，使用本地规则", foreground="#e74c3c")
-        self.ai_explanation_text.insert(END, f"AI分析失败，已切换到本地规则。\n错误信息: {error_msg}")
+        self.ai_status_label.config(text="分析失败，使用本地规则", foreground="#e74c3c")
         
     def export_report(self):
         if not self.issues and not self.analysis_results:
