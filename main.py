@@ -523,19 +523,39 @@ class PaperCheckApp:
             
             current_backend = backend_info.get("backend", "local")
             available = backend_info.get("available", False)
+            description = backend_info.get("description", "本地规则库")
             
-            if current_backend == "ollama" and available:
-                model = backend_info.get("model", "unknown")
-                self.ai_backend_label.config(text=f"Ollama ({model})", foreground="#27ae60")
-                self.ai_status_indicator.config(text="🟢")
+            if current_backend == "ollama":
+                if available:
+                    model = backend_info.get("model", "unknown")
+                    self.ai_backend_label.config(
+                        text=f"Ollama ({model}) - 智能分析", 
+                        foreground="#27ae60"
+                    )
+                    self.ai_status_indicator.config(text="🟢")
+                else:
+                    self.ai_backend_label.config(
+                        text="本地规则库 (Ollama不可用)", 
+                        foreground="#f39c12"
+                    )
+                    self.ai_status_indicator.config(text="🟡")
             elif current_backend == "local":
-                self.ai_backend_label.config(text="本地规则库", foreground="#3498db")
+                self.ai_backend_label.config(
+                    text="本地规则库 (免费，始终可用)", 
+                    foreground="#3498db"
+                )
                 self.ai_status_indicator.config(text="🔵")
             else:
-                self.ai_backend_label.config(text="本地规则库 (AI不可用)", foreground="#f39c12")
-                self.ai_status_indicator.config(text="🟡")
+                self.ai_backend_label.config(
+                    text="本地规则库 (兜底模式)", 
+                    foreground="#3498db"
+                )
+                self.ai_status_indicator.config(text="�")
         except Exception:
-            self.ai_backend_label.config(text="本地规则库", foreground="#3498db")
+            self.ai_backend_label.config(
+                text="本地规则库 (免费，始终可用)", 
+                foreground="#3498db"
+            )
             self.ai_status_indicator.config(text="🔵")
             
     def test_ai_connection(self):
@@ -843,6 +863,22 @@ class PaperCheckApp:
         self.update_status("已清空所有文件和检测结果")
         self.update_file_count()
         
+    def _auto_select_first_file(self):
+        """自动选择第一个文件并显示其内容"""
+        items = self.file_tree.get_children()
+        if items:
+            first_item = items[0]
+            self.file_tree.selection_set(first_item)
+            self.file_tree.focus(first_item)
+            
+            index = self.file_tree.index(first_item)
+            if index < len(self.analysis_results):
+                result = self.analysis_results[index]
+                self._display_document_content(result)
+                self.doc_info_label.config(
+                    text=f"当前查看: {result['file_info']['name']} ({result['file_info']['doc_type']})"
+                )
+                
     def on_file_select(self, event):
         selection = self.file_tree.selection()
         if selection:
@@ -1039,6 +1075,9 @@ class PaperCheckApp:
         self._detect_issues()
         self._display_issues()
         self.update_file_count()
+        
+        if self.analysis_results:
+            self._auto_select_first_file()
         
     def _detect_issues(self):
         for i, result in enumerate(self.analysis_results):

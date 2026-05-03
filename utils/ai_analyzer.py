@@ -1142,11 +1142,21 @@ class AIAnalyzer:
         
     def get_backend_info(self) -> Dict[str, Any]:
         """获取所有后端状态（兼容旧版API）"""
+        is_available = self.backend_status.get(self.current_backend, {}).get("available", False)
+        model = self.backend_status.get(self.current_backend, {}).get("model")
+        
+        if self.current_backend == "ollama" and is_available:
+            description = f"Ollama本地模型 ({model})" if model else "Ollama本地模型"
+        elif self.current_backend == "local":
+            description = "本地规则库（免费兜底，始终可用）"
+        else:
+            description = "本地规则库（免费兜底）"
+            
         return {
-            "available": self.backend_status.get(self.current_backend, {}).get("available", False),
+            "available": is_available,
             "backend": self.current_backend,
-            "model": self.backend_status.get(self.current_backend, {}).get("model"),
-            "description": "Ollama本地模型" if self.backend_status.get(self.current_backend, {}).get("available", False) else "本地规则库（免费兜底）"
+            "model": model,
+            "description": description
         }
         
     def is_available(self) -> bool:
